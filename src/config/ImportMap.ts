@@ -33,11 +33,21 @@ export class ImportMap extends Settings<typeof schema.ImportMap> {
      * It constructs an "imports" section where each alias is mapped to its target path.
      * @param aliases - An array of compiled aliases.
      * @param mode - The resolution mode ('local' or 'cdn').
+     * @param managed - Every alias DepFlow manages, used to drop the entries the file no longer owns. Defaults to `aliases`.
+     *
+     * @remarks Only the keys of the managed aliases are replaced. An import the resolver does not declare is
+     * left untouched, so a target can lose the aliases it no longer owns without losing manual entries.
      */
-    public updateImports(aliases: AliasCompiler.CompiledAlias[], mode: 'local' | 'cdn'): void {
+    public updateImports(aliases: AliasCompiler.CompiledAlias[], mode: 'local' | 'cdn', managed: AliasCompiler.CompiledAlias[] = aliases): void {
         this.data.imports = { ...this.data.imports };
 
         const projectRoot = Path.dirname(this.path!);
+        const selected = new Set(aliases.map(alias => alias.isWildcard ? `${alias.alias}/` : alias.alias));
+
+        for (const aliasObj of managed) {
+            const key = aliasObj.isWildcard ? `${aliasObj.alias}/` : aliasObj.alias;
+            if (!selected.has(key)) delete this.data.imports[key];
+        }
 
         for (const aliasObj of aliases) {
             const key = aliasObj.isWildcard ? `${aliasObj.alias}/` : aliasObj.alias;

@@ -426,7 +426,7 @@ export namespace Actions {
             else for (const tsconfigPath of tsconfigTargets) {
                 const aliases = selectAliases(resolver.aliases, topLevelTSConfigs, tsconfigPath, 'tsconfig');
                 const tsconfig = await TSConfig.load(tsconfigPath, { logger: out });
-                tsconfig.updatePaths(aliases);
+                tsconfig.updatePaths(aliases, resolver.aliases);
                 await tsconfig.save();
             }
 
@@ -434,7 +434,7 @@ export namespace Actions {
             else for (const importMapPath of importMapTargets) {
                 const aliases = selectAliases(resolver.aliases, topLevelImportMaps, importMapPath, 'importmap');
                 const importmap = await ImportMap.load(importMapPath, { logger: out });
-                importmap.updateImports(aliases, mode);
+                importmap.updateImports(aliases, mode, resolver.aliases);
                 await importmap.save();
             }
 

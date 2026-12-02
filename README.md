@@ -561,7 +561,8 @@ kind still inherits the top-level ones:
   alias that declares a `cdn` target uses it; the others keep their local path. Existing `scopes` are
   preserved.
 - a target declared by a dependency is synchronized even when it is not listed at the top level. Each
-  file is written once, with the aliases that belong to it.
+  file is written once, with the aliases that belong to it. When a file stops owning an alias that
+  DepFlow still manages, the entry is removed; entries the resolver does not declare are preserved.
 
 `rewrite-paths` scans `outDir` for files ending in `.js`, `.ts`, `.jsx`, `.tsx`, `.cjs` or `.mjs`
 and rewrites every `from '...'` specifier whose module path matches an alias:

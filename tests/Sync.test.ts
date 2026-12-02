@@ -278,4 +278,72 @@ suite.add('resolves relative targets from the project root and writes each file 
     } finally { await removeTemp(dir); }
 });
 
+suite.add('drops the aliases a target no longer owns and preserves manual entries', async (context) => {
+    const dir = await createTemp();
+    try {
+        const { root, file } = await project(dir, {
+            tsconfig: [ 'tsconfig.client.json', 'tsconfig.pwa.json' ],
+            importmap: [ 'public/importmap.json', 'public/importmap.pwa.json' ],
+            resolver: { '@base': 'src/base' },
+            dependencies: [{
+                name: 'alpha',
+                repo: 'https://github.com/netfeez/alpha.git',
+                resolver: { '@alpha': 'src/alpha' }
+            }]
+        });
+
+        await File.write(Path.join(root, 'tsconfig.pwa.json'), JSON.stringify({
+            compilerOptions: { paths: { '@manual': [ './manual' ] } }
+        }, null, 4));
+        await File.ensureDir(Path.join(root, 'public'));
+        await File.write(Path.join(root, 'public', 'importmap.pwa.json'), JSON.stringify({
+            imports: { '@manual': './manual.js' },
+            scopes: {}
+        }, null, 4));
+
+        await Actions.sync(new DepFlowCLI(file).context, []);
+
+        let pwaTsconfig = await readJson(Path.join(root, 'tsconfig.pwa.json'));
+        let pwaImportmap = await readJson(Path.join(root, 'public', 'importmap.pwa.json'));
+        context.expect('@base' in pwaTsconfig.compilerOptions.paths).ok();
+        context.expect('@alpha' in pwaTsconfig.compilerOptions.paths).ok();
+        context.expect('@manual' in pwaTsconfig.compilerOptions.paths).ok();
+        context.expect('@base' in pwaImportmap.imports).ok();
+        context.expect('@alpha' in pwaImportmap.imports).ok();
+        context.expect('@manual' in pwaImportmap.imports).ok();
+
+        await File.write(file, JSON.stringify({
+            tsconfig: 'tsconfig.client.json',
+            importmap: 'public/importmap.json',
+            resolver: { '@base': 'src/base' },
+            dependencies: [{
+                name: 'alpha',
+                repo: 'https://github.com/netfeez/alpha.git',
+                tsconfig: [ 'tsconfig.client.json', 'tsconfig.pwa.json' ],
+                importmap: [ 'public/importmap.json', 'public/importmap.pwa.json' ],
+                resolver: { '@alpha': 'src/alpha' }
+            }]
+        }, null, 4));
+
+        await Actions.sync(new DepFlowCLI(file).context, []);
+
+        pwaTsconfig = await readJson(Path.join(root, 'tsconfig.pwa.json'));
+        pwaImportmap = await readJson(Path.join(root, 'public', 'importmap.pwa.json'));
+        const clientTsconfig = await readJson(Path.join(root, 'tsconfig.client.json'));
+        const globalImportmap = await readJson(Path.join(root, 'public', 'importmap.json'));
+
+        context.expect('@base' in pwaTsconfig.compilerOptions.paths).notOk();
+        context.expect('@alpha' in pwaTsconfig.compilerOptions.paths).ok();
+        context.expect('@manual' in pwaTsconfig.compilerOptions.paths).ok();
+        context.expect('@base' in pwaImportmap.imports).notOk();
+        context.expect('@alpha' in pwaImportmap.imports).ok();
+        context.expect('@manual' in pwaImportmap.imports).ok();
+        context.expect('@base' in clientTsconfig.compilerOptions.paths).ok();
+        context.expect('@alpha' in clientTsconfig.compilerOptions.paths).ok();
+        context.expect('@base' in globalImportmap.imports).ok();
+        context.expect('@alpha' in globalImportmap.imports).ok();
+        context.done();
+    } finally { await removeTemp(dir); }
+});
+
 export default suite;

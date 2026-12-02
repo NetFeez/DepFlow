@@ -32,12 +32,22 @@ export class TSConfig extends Settings<typeof schema.TSConfig> {
      * For each alias, it calculates the relative path from the project root to the local target and normalizes it. If the alias is a wildcard, it appends '/*' to the target path.
      * Finally, it updates the paths in the tsconfig data with the new mappings, allowing TypeScript to resolve module paths according to the defined aliases.
      * @param aliases - An array of compiled aliases containing alias names, target paths, and wildcard information.
+     * @param managed - Every alias DepFlow manages, used to drop the entries the file no longer owns. Defaults to `aliases`.
+     *
+     * @remarks Only the keys of the managed aliases are replaced. A path the resolver does not declare is
+     * left untouched, so a target can lose the aliases it no longer owns without losing manual entries.
      */
-    public updatePaths(aliases: AliasCompiler.CompiledAlias[]): void {
+    public updatePaths(aliases: AliasCompiler.CompiledAlias[], managed: AliasCompiler.CompiledAlias[] = aliases): void {
         if (!this.data.compilerOptions) this.data.compilerOptions = {};
         if (!this.data.compilerOptions.paths) this.data.compilerOptions.paths = {};
 
         const projectRoot = Path.dirname(this.path!);
+        const selected = new Set(aliases.map(alias => alias.isWildcard ? `${alias.alias}/*` : alias.alias));
+
+        for (const alias of managed) {
+            const key = alias.isWildcard ? `${alias.alias}/*` : alias.alias;
+            if (!selected.has(key)) delete this.data.compilerOptions.paths[key];
+        }
 
         for (const alias of aliases) {
             const key = alias.isWildcard ? `${alias.alias}/*` : alias.alias;
