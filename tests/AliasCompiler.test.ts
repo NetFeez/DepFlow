@@ -85,12 +85,19 @@ suite.add('keeps absolute targets untouched by the project root', (context) => {
     context.done();
 });
 
-suite.add('captures local, type and cdn targets of object targets', (context) => {
-    const aliases = compile({ '@cdn': { local: 'src/cdn', type: 'src/cdn.d.ts', cdn: 'https://cdn.example/lib' } });
+suite.add('captures local, type, cdn and url targets of object targets', (context) => {
+    const aliases = compile({ '@cdn': { local: 'src/cdn', type: 'src/cdn.d.ts', cdn: 'https://cdn.example/lib', url: '/deps' } });
     const target = aliases[0].targets;
     context.expect(target.local).equals(Path.join(projectRoot, 'src', 'cdn'));
     context.expect(target.type).equals('src/cdn.d.ts');
     context.expect(target.cdn).equals('https://cdn.example/lib');
+    context.expect(target.url).equals('/deps');
+    context.done();
+});
+
+suite.add('strips the wildcard suffix of a declared url', (context) => {
+    const aliases = compile({ '@deps/*': { local: 'client/lib/*', url: '/deps/*' } });
+    context.expect(aliases[0].targets.url).equals('/deps');
     context.done();
 });
 

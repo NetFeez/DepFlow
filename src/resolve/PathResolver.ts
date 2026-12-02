@@ -1,6 +1,6 @@
 /**
  * @author NetFeez <netfeez.dev@gmail.com>.
- * @description Path resolution with Local/CDN support and dual path fixing.
+ * @description Path resolution with local, CDN and absolute targets and dual path fixing.
  * @license Apache-2.0
  */
 import FS, { promises as FSP } from 'node:fs';
@@ -10,7 +10,6 @@ import { Logger } from "@netfeez/vterm";
 
 import PathRewriter from './PathRewriter.js';
 import AliasCompiler from './AliasCompiler.js';
-import schema from '../schema/schema.js';
 
 export class PathResolver {
     /** The extensions of the built files the resolver owns, in any mode. */
@@ -22,19 +21,19 @@ export class PathResolver {
     public readonly aliases: AliasCompiler.CompiledAlias[];
 
     public constructor(
-        data: schema.Config,
+        data: PathResolver.Source,
         projectRoot: string,
         public readonly options: PathResolver.Options = {},
     ) {
         this.logger = options.logger || new Logger({ name: 'PATH-RW' });
         
-        const outDir = data.outDir;
+        const outDir = data.outDir || 'dist';
         this.outDir = !Path.isAbsolute(outDir)
             ? Path.resolve(projectRoot, outDir)
             : outDir;
 
         this.aliases = new AliasCompiler(projectRoot).compile(data);
-        this.rewriter = new PathRewriter(this.aliases);
+        this.rewriter = new PathRewriter(this.aliases, projectRoot);
     }
     /**
      * The pattern that matches the built files the resolver owns, derived from the extensions it does.
@@ -44,9 +43,9 @@ export class PathResolver {
         return `**/*{${PathResolver.EXTENSIONS.map(extension => extension.slice(1)).join(',')}}`;
     }
     /**
-     * Resolves and rewrites paths in built files based on the provided mode (local or CDN).
+     * Resolves and rewrites paths in built files based on the provided mode (local, CDN or absolute).
      * It processes all files in the output directory, rewriting import paths according to the configured aliases.
-     * @param mode - The resolution mode ('local' or 'cdn') to determine which target paths to use.
+     * @param mode - The resolution mode ('local', 'cdn' or 'absolute') to determine which target paths to use.
      * @throws { Error } When any of the files could not be rewritten, reporting all of them.
      *
      * @remarks A file that cannot be rewritten is not a file that was left alone: a build that reports
@@ -55,17 +54,29 @@ export class PathResolver {
      */
     public async rewritePaths(mode: PathResolver.Mode): Promise<void> {
         this.logger.log(`&C2Starting path resolver in &C3${mode} &C2mode for ${this.outDir}...`);
-        
-        if (!await File.exists(this.outDir)) return void this.logger.warn(`Directory &C4${this.outDir}&R not found.`);
+        await this.rewriteGlob(PathResolver.filter, mode, this.outDir);
+    }
+    /**
+     * Rewrites the files matched by a glob, resolved against a directory, in the given mode.
+     * It is the operation every resolution shares: `rewritePaths` walks the output directory, and a
+     * `resolve` build step walks the glob it declares, relative to the folder the pipeline works in.
+     * @param pattern - The glob pattern of the files to rewrite.
+     * @param mode - The resolution mode ('local', 'cdn' or 'absolute') to determine which target paths to use.
+     * @param directory - The folder the glob is resolved against, the output directory by default.
+     * @returns A promise resolving when every matched file has been processed.
+     * @throws { Error } When any of the files could not be rewritten, reporting all of them.
+     */
+    public async rewriteGlob(pattern: string, mode: PathResolver.Mode, directory: string = this.outDir): Promise<void> {
+        if (!await File.exists(directory)) return void this.logger.warn(`Directory &C4${directory}&R not found.`);
 
-        const files: string[] = await File.glob(PathResolver.filter, { cwd: this.outDir, absolute: false });
+        const files: string[] = await File.glob(pattern, { cwd: directory, absolute: false });
 
         let rewrittenCount = 0;
         const failed: string[] = [];
         const limiter = Async.currencyLimiter(16);
         await Promise.all(files.map((file) => limiter(async () => {
             try {
-                if (await this.processFile(Path.join(this.outDir, file), mode)) rewrittenCount += 1;
+                if (await this.processFile(Path.join(directory, file), mode)) rewrittenCount += 1;
             } catch (error) {
                 failed.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
             }
@@ -75,10 +86,10 @@ export class PathResolver {
         this.logger.log(`&C2Path aliases resolved in &C3${rewrittenCount} &C2files.`);
     }
     /**
-     * Processes a single file, rewriting import paths based on the configured aliases and the specified mode (local or CDN).
+     * Processes a single file, rewriting import paths based on the configured aliases and the specified mode.
      * It reads the file content, applies the path rewriting logic, and writes the updated content back to the file system if any changes were made.
      * @param file - The path of the file to process.
-     * @param mode - The resolution mode ('local' or 'cdn') to determine which target paths to use for rewriting.
+     * @param mode - The resolution mode ('local', 'cdn' or 'absolute') to determine which target paths to use for rewriting.
      * @returns A boolean indicating whether the file was modified (true if rewritten, false if no changes were made).
      * @throws { Error } When the file cannot be read, rewritten or written.
      */
@@ -92,10 +103,10 @@ export class PathResolver {
         return true;
     }
     /**
-     * Watches the output directory for changes and automatically rewrites paths in modified files based on the configured aliases and specified mode (local or CDN).
+     * Watches the output directory for changes and automatically rewrites paths in modified files based on the configured aliases and specified mode (local, CDN or absolute).
      * It sets up a file system watcher that listens for changes in the output directory, and when a relevant file is modified, it triggers the path rewriting process for that file.
      * The method includes debouncing to prevent excessive processing during rapid file changes, ensuring efficient handling of updates while maintaining responsiveness.
-     * @param mode - The resolution mode ('local' or 'cdn') to determine which target paths to use for rewriting when changes are detected.
+     * @param mode - The resolution mode ('local', 'cdn' or 'absolute') to determine which target paths to use for rewriting when changes are detected.
      * @returns A promise that resolves when the watcher is set up and running, allowing the application to continue monitoring for changes indefinitely until manually stopped.
      * @throws Will throw an error if there is an issue setting up the file system watcher or processing files, which can be caught by the caller to handle it appropriately.
      */
@@ -144,7 +155,15 @@ export class PathResolver {
     }
 }
 export namespace PathResolver {
-    export type Mode = 'local' | 'cdn';
+    export type Mode = 'local' | 'cdn' | 'absolute';
+    /**
+     * The part of a configuration the resolver reads: the output directory it owns and the resolvers
+     * it compiles. A whole configuration satisfies it, and so does a dependency that only contributes
+     * its own aliases.
+     */
+    export type Source = AliasCompiler.Source & {
+        outDir?: string;
+    };
     export interface Options {
         logger?: Logger;
     }

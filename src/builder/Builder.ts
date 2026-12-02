@@ -9,6 +9,7 @@ import type Logger from "@netfeez/vterm";
 import Task from "../task/Task.js";
 import Group from "../task/Group.js";
 import OutputPolicy from "../task/OutputPolicy.js";
+import PathResolver from "../resolve/PathResolver.js";
 import schema from "../schema/schema.js";
 
 export class Builder {
@@ -17,6 +18,7 @@ export class Builder {
     protected readonly projectRoot: string;
     protected readonly logger: Logger | null;
     protected readonly policy: OutputPolicy | null;
+    protected readonly source: PathResolver.Source | null;
 
     /** The step that stopped the pipeline, or `null` while it is still walking it. */
     protected vStopped: Builder.Stopped | null = null;
@@ -27,6 +29,7 @@ export class Builder {
         this.projectRoot = info.projectRoot;
         this.logger = info.logger || null;
         this.policy = info.policy || null;
+        this.source = info.source || null;
     }
 
     /**
@@ -87,6 +90,10 @@ export class Builder {
      */
     protected async runStep(index: number, entry: schema.BuilderEntry): Promise<Builder.StepReport> {
         if ('run' in entry && entry.run) return this.runRun(index, entry);
+        if ('resolve' in entry && entry.resolve) {
+            await this.runResolve(entry.resolve);
+            return Builder.settled(index, 'resolve');
+        }
         if ('extract' in entry && entry.extract) await this.runExtractor(entry.extract);
         else if ('transform' in entry && entry.transform) await this.runGlobalTransform(entry.transform);
         else return Builder.pending(index, null);
@@ -192,6 +199,26 @@ export class Builder {
         });
     }
     /**
+     * Applies the resolver to every file matched by the glob of a `resolve` step, rewriting its import
+     * specifiers in place.
+     * @param options - The resolution to apply: its glob, its mode and, optionally, its own aliases.
+     * @returns A promise resolving when every file of the glob has been rewritten.
+     *
+     * @remarks The aliases of the step replace the ones the pipeline inherits; an absent or empty
+     * declaration keeps the inherited ones. The glob is resolved against the working directory of the
+     * pipeline, the same folder every other step reads and writes.
+     */
+    protected async runResolve(options: schema.ResolveOptions): Promise<void> {
+        const declared = options.resolver;
+        const source: PathResolver.Source = declared && Object.keys(declared).length > 0
+            ? { resolver: declared }
+            : this.source || {};
+
+        this.logger?.log(`&C7Resolving aliases in &C3${options.glob}&C7 in &C6${options.mode}&C7 mode...`);
+        const resolver = new PathResolver(source, this.projectRoot, { logger: this.logger ?? undefined });
+        await resolver.rewriteGlob(options.glob, options.mode, this.cwd);
+    }
+    /**
      * Resolves the destination folder of an extraction entry, which is relative to the project root, and
      * guarantees it stays inside it.
      * @param to - The destination folder declared by the entry.
@@ -270,6 +297,7 @@ export class Builder {
         if ('run' in entry && entry.run) return 'run';
         if ('extract' in entry && entry.extract) return 'extract';
         if ('transform' in entry && entry.transform) return 'transform';
+        if ('resolve' in entry && entry.resolve) return 'resolve';
         return null;
     }
 
@@ -364,8 +392,8 @@ export class Builder {
 }
 export namespace Builder {
     export type Transformer = (str: string) => string;
-    export type Kind = 'run' | 'extract' | 'transform';
-    export type Entry = schema.RunEntry | schema.ExtractEntry | schema.TransformEntry;
+    export type Kind = 'run' | 'extract' | 'transform' | 'resolve';
+    export type Entry = schema.RunEntry | schema.ExtractEntry | schema.TransformEntry | schema.ResolveEntry;
     export type Reason = Task.Reason | 'command' | 'step';
 
     export interface Info {
@@ -380,6 +408,11 @@ export namespace Builder {
          * extraction step, which is where the artifacts of a dependency are meant to land.
          */
         projectRoot: string;
+        /**
+         * The resolver a `resolve` step applies when it declares none: the configuration of the project
+         * for an action, or the resolver entries of the dependency for its own build.
+         */
+        source?: PathResolver.Source | null;
         logger?: Logger | null;
         /**
          * The policy the output of the commands of the pipeline is reported through. Without it the

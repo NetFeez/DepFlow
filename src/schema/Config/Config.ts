@@ -35,7 +35,7 @@ export const Config = new Schema({
             type: 'object',
             additional: Builder.definition,
             get default() { return Defaults.record(); },
-            description: 'Named build actions. Each action runs a pipeline of run, extract and transform steps.'
+            description: 'Named build actions. Each action runs a pipeline of run, extract, transform and resolve steps.'
         },
         resolver: {
             ...Resolver.definition,

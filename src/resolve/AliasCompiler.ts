@@ -19,7 +19,7 @@ export class AliasCompiler {
      * @param config - The configuration object containing dependencies with resolver entries to compile into aliases.
      * @returns An array of compiled alias objects ready for use in path resolution.
      */
-    public compile(config: schema.Config): AliasCompiler.CompiledAlias[] {
+    public compile(config: AliasCompiler.Source): AliasCompiler.CompiledAlias[] {
         const result: AliasCompiler.CompiledAlias[] = [];
         const allDeps = [
             ...(config.dependencies || []),
@@ -32,6 +32,16 @@ export class AliasCompiler {
         }
         result.push(...this.resolve(baseResolvers));
         return result;
+    }
+
+    /**
+     * Compiles a single resolver mapping into aliases, without the dependency entries a whole
+     * configuration contributes.
+     * @param resolver - The mapping of aliases to their targets.
+     * @returns The compiled aliases, ready for path resolution.
+     */
+    public compileResolver(resolver: AliasCompiler.Resolver): AliasCompiler.CompiledAlias[] {
+        return this.resolve(resolver);
     }
 
     /**
@@ -68,6 +78,7 @@ export class AliasCompiler {
 
             let cdnTarget: string | undefined;
             let typeTarget: string | undefined;
+            let urlTarget: string | undefined;
             if (typeof target === 'object') {
                 if (target.type) {
                     typeTarget = AliasCompiler.removeWildcardSuffix(target.type);
@@ -75,8 +86,11 @@ export class AliasCompiler {
                 if (target.cdn) {
                     cdnTarget = AliasCompiler.removeWildcardSuffix(target.cdn);
                 }
+                if (target.url) {
+                    urlTarget = AliasCompiler.removeWildcardSuffix(target.url);
+                }
             }
-            result.push({ alias, isWildcard, targets: { local: localTarget, type: typeTarget, cdn: cdnTarget }, syncTargets });
+            result.push({ alias, isWildcard, targets: { local: localTarget, type: typeTarget, cdn: cdnTarget, url: urlTarget }, syncTargets });
         }
         return result;
     }
@@ -115,6 +129,12 @@ export class AliasCompiler {
 export namespace AliasCompiler {
     export type Resolver = schema.Resolver;
     export type Target = Exclude<schema.Target, string>;
+    /** The part of a configuration the compiler reads: the resolvers it contributes. */
+    export type Source = {
+        resolver?: schema.Resolver;
+        dependencies?: schema.Config['dependencies'];
+        npmDependencies?: schema.Config['npmDependencies'];
+    };
     export interface SyncTargets {
         tsconfig: string[] | null;
         importmap: string[] | null;

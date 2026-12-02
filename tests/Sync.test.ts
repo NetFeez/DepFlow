@@ -195,6 +195,26 @@ suite.add('gives the project alias priority in a shared synchronization target',
     } finally { await removeTemp(dir); }
 });
 
+suite.add('writes the served URL a target declares into the import map', async (context) => {
+    const dir = await createTemp();
+    try {
+        const { root, file } = await project(dir, {
+            importmap: 'public/importmap.json',
+            resolver: {
+                '@deps': { local: 'client/lib', url: '/deps' },
+                '@deps/*': { local: 'client/lib/*', url: '/deps' }
+            }
+        });
+
+        await Actions.sync(new DepFlowCLI(file).context, []);
+
+        const importmap = await readJson(Path.join(root, 'public', 'importmap.json'));
+        context.expect(importmap.imports['@deps']).equals('/deps');
+        context.expect(importmap.imports['@deps/']).equals('/deps/');
+        context.done();
+    } finally { await removeTemp(dir); }
+});
+
 suite.add('an empty list disables only that synchronization kind', async (context) => {
     const dir = await createTemp();
     try {

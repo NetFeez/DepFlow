@@ -5,6 +5,7 @@
  */
 import TestSuite from '@TestSuite/TestSuite.js';
 import { File, Path } from '@netfeez/common-node';
+import { Logger } from '@netfeez/vterm';
 
 import Builder from '../src/builder/Builder.js';
 import schema from '../src/schema/schema.js';
@@ -36,6 +37,18 @@ const suite = new TestSuite('builder');
  * exercised by the config suite, which processes a whole config, and not by a step at a time.
  **/
 function pipeline(...entries: unknown[]): schema.Builder { return schema.Builder.processUnknown(entries); }
+
+/**
+ * Builds a logger that reports nothing, for the steps that resolve paths on their own.
+ * @returns The quiet logger.
+ **/
+function quiet(): Logger {
+    const logger = new Logger({ name: 'TEST' });
+    logger.log = () => { };
+    logger.warn = () => { };
+    logger.error = () => { };
+    return logger;
+}
 
 suite.add('string transform removes every occurrence', (context) => {
     const transformer = Replacer.transform('foo');
@@ -305,6 +318,73 @@ suite.add('transforms the files a glob matches', async (context) => {
         const builder = new Builder({ cwd: dir, projectRoot: dir, pipeline: pipeline({ transform: { glob: '**/*.js', search: '"keep"', replace: '"replaced"' } }) });
         await builder.run();
         context.expect(await File.read(Path.join(dir, 'index.js'), 'utf-8')).equals('const value = "replaced";');
+        context.done();
+    } finally { await removeTemp(dir); }
+});
+
+suite.add('resolves the imports of a glob against the inherited resolver in absolute mode', async (context) => {
+    const dir = await createTemp();
+    try {
+        const worker = Path.join(dir, 'public', 'service-worker', 'sw.js');
+        await File.write(worker, "import { jsx } from 'vizui';\nimport { jsx as runtime } from 'vizui/jsx-runtime';\n");
+
+        const builder = new Builder({
+            cwd: dir,
+            projectRoot: dir,
+            source: { resolver: { 'vizui': 'public/lib/vizui/index.js', 'vizui/*': 'public/lib/vizui/*' } },
+            logger: quiet(),
+            pipeline: pipeline({ resolve: { glob: 'public/service-worker/**/*.js', mode: 'absolute' } })
+        });
+        const report = await builder.run();
+
+        const content = await File.read(worker, 'utf-8');
+        context.expect(content).includes("from '/public/lib/vizui/index.js'");
+        context.expect(content).includes("from '/public/lib/vizui/jsx-runtime'");
+        context.expect(report.steps[0].kind).equals('resolve');
+        context.expect(report.steps[0].success).equals(true);
+        context.done();
+    } finally { await removeTemp(dir); }
+});
+
+suite.add('replaces the inherited resolver with the one a resolve step declares', async (context) => {
+    const dir = await createTemp();
+    try {
+        const file = Path.join(dir, 'app.js');
+        await File.write(file, "import a from '@base';\nimport b from '@step';\n");
+
+        const builder = new Builder({
+            cwd: dir,
+            projectRoot: dir,
+            source: { resolver: { '@base': 'src/base' } },
+            logger: quiet(),
+            pipeline: pipeline({ resolve: { glob: '**/*.js', mode: 'absolute', resolver: { '@step': 'src/step' } } })
+        });
+        await builder.run();
+
+        const content = await File.read(file, 'utf-8');
+        context.expect(content).includes("from '@base'");
+        context.expect(content).includes("from '/src/step'");
+        context.done();
+    } finally { await removeTemp(dir); }
+});
+
+suite.add('keeps the inherited resolver when a resolve step declares an empty one', async (context) => {
+    const dir = await createTemp();
+    try {
+        const file = Path.join(dir, 'lib', 'app.js');
+        await File.write(file, "import a from '@base';\n");
+
+        const builder = new Builder({
+            cwd: dir,
+            projectRoot: dir,
+            source: { resolver: { '@base': 'src/base' } },
+            logger: quiet(),
+            pipeline: pipeline({ resolve: { glob: 'lib/**/*.js', resolver: {} } })
+        });
+        await builder.run();
+
+        const content = await File.read(file, 'utf-8');
+        context.expect(content).includes("from '../src/base'");
         context.done();
     } finally { await removeTemp(dir); }
 });

@@ -72,6 +72,20 @@ suite.add('resolver add targets a dependency and edits it through --dep', async 
     } finally { await removeTemp(dir); }
 });
 
+suite.add('resolver add stores the object targets of a served alias', async (context) => {
+    const dir = await createTemp();
+    try {
+        const file = await project(dir);
+        const cli = new DepFlowCLI(file);
+
+        await Actions.resolver(cli.context, [ 'add', '@deps/*', 'client/lib/*' ], { type: 'client/lib/index.d.ts', cdnUrl: 'https://cdn.example/lib', url: '/deps' });
+
+        const loaded = await Config.load(file);
+        context.expect(JSON.stringify(loaded.data.resolver['@deps/*'])).equals('{"local":"client/lib/*","type":"client/lib/index.d.ts","cdn":"https://cdn.example/lib","url":"/deps"}');
+        context.done();
+    } finally { await removeTemp(dir); }
+});
+
 suite.add('resolver add refuses a taken alias and --force overwrites it', async (context) => {
     const dir = await createTemp();
     try {
@@ -120,7 +134,7 @@ suite.add('resolver commands reject an unknown dependency', async (context) => {
     } finally { await removeTemp(dir); }
 });
 
-suite.add('builder add appends a processed run, extract and transform step', async (context) => {
+suite.add('builder add appends a processed run, extract, transform and resolve step', async (context) => {
     const dir = await createTemp();
     try {
         const file = await project(dir);
@@ -130,13 +144,15 @@ suite.add('builder add appends a processed run, extract and transform step', asy
         await Actions.builder(cli.context, [ 'add', 'run', 'npm install', 'npm run build' ], { dep: 'acme/ui', maxTime: '1000', allowFails: true });
         await Actions.builder(cli.context, [ 'add', 'extract', 'dist/**/*.js' ], { dep: 'acme/ui', to: '.test', map: '^dist' });
         await Actions.builder(cli.context, [ 'add', 'transform', 'dist/**/*.js' ], { dep: 'acme/ui', search: 'x', replace: 'y' });
+        await Actions.builder(cli.context, [ 'add', 'resolve', 'public/**/*.js' ], { dep: 'acme/ui', mode: 'absolute' });
 
         const steps = (await Config.load(file)).data.dependencies[0].builder;
-        context.expect(steps.length).equals(4);
+        context.expect(steps.length).equals(5);
         context.expect(JSON.stringify(steps[0])).equals('{"run":"npm ci","maxTimeMs":60000,"allowFails":false}');
         context.expect(JSON.stringify(steps[1])).equals('{"run":["npm install","npm run build"],"maxTimeMs":1000,"allowFails":true}');
         context.expect(JSON.stringify(steps[2])).equals('{"extract":{"dist/**/*.js":{"to":".test","map":"^dist"}}}');
         context.expect(JSON.stringify(steps[3])).equals('{"transform":{"glob":"dist/**/*.js","search":"x","replace":"y","flags":"g"}}');
+        context.expect(JSON.stringify(steps[4])).equals('{"resolve":{"glob":"public/**/*.js","mode":"absolute"}}');
         context.done();
     } finally { await removeTemp(dir); }
 });
@@ -150,6 +166,7 @@ suite.add('builder add requires a scope and rejects an unknown kind', async (con
         await rejects(context, () => Actions.builder(cli.context, [ 'add', 'run', 'npm ci' ]), '--dep');
         await rejects(context, () => Actions.builder(cli.context, [ 'add', 'shell', 'x' ], { dep: 'acme/ui' }), 'Unknown build step');
         await rejects(context, () => Actions.builder(cli.context, [ 'add', 'extract', 'dist/**/*.js' ], { dep: 'acme/ui' }), 'Usage');
+        await rejects(context, () => Actions.builder(cli.context, [ 'add', 'resolve', 'public/**/*.js' ], { dep: 'acme/ui', mode: 'remote' }), 'Invalid --mode');
         context.done();
     } finally { await removeTemp(dir); }
 });

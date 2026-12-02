@@ -15,10 +15,10 @@ secondary format for tooling, and the two can be converted into each other from 
 
 - Git dependencies cloned at a pinned revision and rebuilt on demand.
 - NPM dependencies installed into the flow folder and built the same way.
-- Ordered build pipelines per dependency: run shell commands, extract files, transform content.
-- A resolver that maps aliases to local and CDN targets.
+- Ordered build pipelines per dependency: run shell commands, extract files, transform content and resolve aliases.
+- A resolver that maps aliases to local, CDN and served URL targets.
 - `tsconfig` `paths` and browser `importmap` generated from those aliases.
-- Import rewriting of the built files, with a watch mode.
+- Import rewriting of the built files, with a watch mode and a local, CDN or absolute mode.
 - Three run modes (`default`, `--verbose`, `--silent`) and optional decoration.
 - An evidence trail: the complete output of every command is written under `.logs` in every mode.
 - Named actions runnable with `dep run`.
@@ -106,7 +106,7 @@ outDir: dist
 tsconfig: null
 # Path or list of paths to importmap.json files. Can be relative or absolute.
 importmap: null
-# Named build actions. Each action runs a pipeline of run, extract and transform steps.
+# Named build actions. Each action runs a pipeline of run, extract, transform and resolve steps.
 actions: {}
 # Mapping of dependency names to their resolution targets (local file or CDN). Paths are resolved relative to this folder.
 resolver: {}
@@ -206,9 +206,9 @@ dep add file:///srv/repos/vizui.git vizui       # file URL, name given explicitl
 ### Build pipelines
 
 The `builder` of a dependency, and each entry of a named `action`, is an ordered list of steps. Every
-step is an object carrying exactly one of `run`, `extract` or `transform`. A step that fails without
-tolerating its failures stops the pipeline, and the steps after it are reported as steps that never
-ran.
+step is an object carrying exactly one of `run`, `extract`, `transform` or `resolve`. A step that fails
+without tolerating its failures stops the pipeline, and the steps after it are reported as steps that
+never ran.
 
 **`run`** executes one shell command, or a list of them, in the pipeline's working directory, which is
 the dependency checkout for an install and the project root for a `dep run` action:
@@ -262,6 +262,39 @@ builder:
       flags: g
 ```
 
+**`resolve`** rewrites the import specifiers of every file matched by a glob according to the aliases,
+the same way `rewrite-paths` does, but over an arbitrary glob and from inside a pipeline:
+
+```yaml
+builder:
+  - resolve:
+      glob: public/service-worker/**/*.js
+      mode: absolute
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `glob` | string — required | — | Glob pattern, resolved against the working directory of the pipeline. |
+| `mode` | `local` \| `cdn` \| `absolute` | `local` | How the rewritten specifiers are written. |
+| `resolver` | object | inherited | Aliases used by this step instead of the ones the pipeline inherits. |
+
+The inherited resolver is the whole configuration for a `dep run` action, so it includes both the
+project entries and the ones every dependency contributes. For a dependency's own build it is the
+resolver entries that dependency declares. Declaring `resolver` on the step replaces the inherited
+set; an empty object falls back to it.
+
+- **local** writes a path relative to the file, such as `../src/utils`.
+- **cdn** writes the `cdn` target of an alias that declares one, and keeps the local path otherwise.
+- **absolute** writes the target as a URL path from the project root, such as `/public/lib/vizui`.
+  This is what a file served from the root needs, such as a service worker: a relative specifier is
+  resolved against the URL of the file, not against the tree it was built in. An alias that declares
+  a `url` target is written at that URL instead, which covers a folder served at a path that differs
+  from its location in the project (`local: client/lib`, `url: /deps`). An alias that resolves
+  outside of the project root is an error.
+
+Unlike `transform`, which only sees patterns, `resolve` understands `from '...'`, side-effect
+`import '...'` and dynamic `import('...')` specifiers.
+
 ### Transformations
 
 `map`, the `transform` of an extraction entry and the in-place `transform` step all accept one of two
@@ -294,6 +327,7 @@ resolver:
     local: dist/vizui/index.js
     type: /abs/path/types/vizui.d.ts
     cdn: https://cdn.example.com/vizui/index.js
+    url: /deps/vizui
 ```
 
 | Key | Type | Meaning |
@@ -301,6 +335,7 @@ resolver:
 | `local` | string — required | The path the alias resolves to, resolved against the project root. `sync` turns it into the `tsconfig` `paths` entry and the `importmap` entry, and `rewrite-paths` rewrites imports that point at it. With `--cdn`, an alias that also declares a `cdn` target uses it instead. |
 | `type` | string | The target holding the type declarations. It becomes the **first** entry of the generated `paths` array, so the editor finds the `.d.ts`. Unlike `local`, it is not resolved against the project root, so it has to be an absolute path. |
 | `cdn` | string | The URL that replaces `local` when `--cdn` is given. |
+| `url` | string | The URL path the target is served at, when it is not the path it has inside the project root. Used by `resolve` in **absolute** mode instead of the project-root path, and still leaves `local` as the source of the `tsconfig` and `importmap` entries. Must start with `/`. |
 
 An alias ending in `/` or `/*` is a **wildcard** alias: `@app/*` also covers `@app/Button`. Dependency
 resolvers are compiled before the project resolver, so a project entry with the same alias wins.
@@ -444,8 +479,8 @@ it. `dep --flow x install` is read as the command `--flow`, so flags belong afte
 | `list` | `dep list` | List the declared dependencies, marking each one `installed` or `missing`. |
 | `rewrite-paths` | `dep rewrite-paths [--watch] [--cdn]` | Rewrite import specifiers in the built files of `outDir` according to the resolver. A file that cannot be rewritten fails the command. |
 | `sync` | `dep sync [--cdn]` | Write the resolver aliases into the configured `tsconfig` and `importmap`, including the targets each dependency declares for its own aliases. |
-| `resolver` | `dep resolver add <alias> <local> [--type <t>] [--cdn-url <url>] [--force] \| remove <alias> \| list \| clear` | Edit the resolver aliases. Without `--dep` the project resolver is edited; with it, the named dependency's own resolver. `add` refuses an alias already taken unless `--force` is given. |
-| `builder` | `dep builder add <run\|extract\|transform> ... \| remove <index> \| move <from> <to> \| list \| clear` | Edit the build pipeline of the dependency named by `--dep` or of the action named by `--action`. `add run` takes one or more commands (`--max-time`, `--allow-fails`); `add extract` takes a glob (`--to`, `--map`); `add transform` takes a glob (`--search`, `--replace`, `--flags`). `--index` chooses where the step is inserted. |
+| `resolver` | `dep resolver add <alias> <local> [--type <t>] [--cdn-url <url>] [--url <url>] [--force] \| remove <alias> \| list \| clear` | Edit the resolver aliases. Without `--dep` the project resolver is edited; with it, the named dependency's own resolver. `add` refuses an alias already taken unless `--force` is given. |
+| `builder` | `dep builder add <run\|extract\|transform\|resolve> ... \| remove <index> \| move <from> <to> \| list \| clear` | Edit the build pipeline of the dependency named by `--dep` or of the action named by `--action`. `add run` takes one or more commands (`--max-time`, `--allow-fails`); `add extract` takes a glob (`--to`, `--map`); `add transform` takes a glob (`--search`, `--replace`, `--flags`); `add resolve` takes a glob (`--mode`). `--index` chooses where the step is inserted. |
 | `action` | `dep action create <name> \| remove <name> \| list` | Create, remove or list the named actions of the configuration. A new action starts empty and is filled through `builder --action`. |
 | `config` | `dep config get [key] \| set <key> <value[,value...]> \| unset <key>` | Read and edit the top-level settings `outDir`, `tsconfig` and `importmap`. `set` accepts `null` for the nullable ones, one path, or a comma-separated list of paths; empty values and empty list entries are rejected, and a path containing a comma must be written directly into the configuration file. `outDir` cannot be unset. |
 | `json-to-yaml` | `dep json-to-yaml [output.yaml]` | Convert the config to YAML. The output name is derived from the input name when omitted. |
@@ -488,6 +523,7 @@ lists the owned flags under their command.
 | `resolver` | `--dep <name>` | — | — | Dependency whose resolver is edited. Omitted, the project resolver is edited. |
 | `resolver` | `--type <type>` | — | — | Type identifier of a resolver target, set alongside its local path. |
 | `resolver` | `--cdnUrl <url>` | `--cdn-url` | — | CDN URL of a resolver target, set alongside its local path. |
+| `resolver` | `--url <url>` | — | — | URL path a resolver target is served at, set alongside its local path. |
 | `resolver` | `--force` | — | `false` | Overwrite an existing resolver alias instead of failing. |
 | `builder` | `--dep <name>` | — | — | Dependency whose build pipeline is edited. |
 | `builder` | `--action <name>` | — | — | Action whose build pipeline is edited. |
@@ -496,6 +532,7 @@ lists the owned flags under their command.
 | `builder` | `--search <regex>` | — | — | Regular expression a transform build step searches for. |
 | `builder` | `--replace <text>` | — | — | Replacement string of a transform build step. |
 | `builder` | `--flags <flags>` | — | `g` | Flags of the regular expression of a transform build step. |
+| `builder` | `--mode <mode>` | — | `local` | Resolution mode of a resolve build step: `local`, `cdn` or `absolute`. |
 | `builder` | `--maxTime <ms>` | `--max-time` | `60000` | Maximum execution time of a run build step; `-1` disables the limit. |
 | `builder` | `--allowFails` | `--allow-fails` | `false` | Whether the commands of a run build step may fail. |
 | `builder` | `--index <n>` | — | end | Position at which a build step is inserted. |
@@ -557,22 +594,25 @@ kind still inherits the top-level ones:
   target. A wildcard alias becomes `<alias>/*`. When a target declares a `type`, the type path is the
   first element of the array and the local path the second.
 - the **importmap** `imports` receives one entry per alias. A wildcard alias's key keeps a trailing
-  `/`. Local targets are written relative to the directory of the importmap file. With `--cdn`, an
-  alias that declares a `cdn` target uses it; the others keep their local path. Existing `scopes` are
-  preserved.
+  `/`. Local targets are written relative to the directory of the importmap file, except a target
+  that declares a `url`: the served URL is written as it is. With `--cdn`, an alias that declares a
+  `cdn` target uses it; the others keep their served or local path. Existing `scopes` are preserved.
 - a target declared by a dependency is synchronized even when it is not listed at the top level. Each
   file is written once, with the aliases that belong to it. When a file stops owning an alias that
   DepFlow still manages, the entry is removed; entries the resolver does not declare are preserved.
 
 `rewrite-paths` scans `outDir` for files ending in `.js`, `.ts`, `.jsx`, `.tsx`, `.cjs` or `.mjs`
-and rewrites every `from '...'` specifier whose module path matches an alias:
+and rewrites every `from '...'`, side-effect `import '...'` and dynamic `import('...')` specifier
+whose module path matches an alias:
 
 - in **local** mode the specifier becomes a path relative to the file, written with `/` separators.
 - in **cdn** mode an alias that declares a `cdn` target resolves to that URL; the rest keep their
   local relative path.
 
-Only `from '...'` specifiers are rewritten; a bare side-effect import such as `import './x'` is not
-touched. `--watch` rewrites once and then keeps rewriting as files change.
+The same rewriting is available inside a pipeline as a `resolve` step, over an arbitrary glob and
+with one more mode: **absolute** writes the target as a URL path from the project root, for files
+served from the root such as a service worker. `--watch` rewrites once and then keeps rewriting as
+files change.
 
 ---
 

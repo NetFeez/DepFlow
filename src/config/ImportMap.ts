@@ -35,6 +35,9 @@ export class ImportMap extends Settings<typeof schema.ImportMap> {
      * @param mode - The resolution mode ('local' or 'cdn').
      * @param managed - Every alias DepFlow manages, used to drop the entries the file no longer owns. Defaults to `aliases`.
      *
+     * @remarks The `url` a target declares wins over its local path: an import map is read by the
+     * browser, so it has to name the place the server mounts the file, not the place it was built in.
+     *
      * @remarks Only the keys of the managed aliases are replaced. An import the resolver does not declare is
      * left untouched, so a target can lose the aliases it no longer owns without losing manual entries.
      */
@@ -54,7 +57,7 @@ export class ImportMap extends Settings<typeof schema.ImportMap> {
 
             let target = mode === 'cdn' && aliasObj.targets.cdn
                 ? aliasObj.targets.cdn
-                : aliasObj.targets.local;
+                : aliasObj.targets.url ?? aliasObj.targets.local;
 
             if (target === aliasObj.targets.local) {
                 target = Path.diff(projectRoot, target);

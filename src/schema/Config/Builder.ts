@@ -1,10 +1,11 @@
 /**
  * @author NetFeez <netfeez.dev@gmail.com>.
- * @description Schema definitions for build steps: run, extract and transform entries.
+ * @description Schema definitions for build steps: run, extract, transform and resolve entries.
  * @license Apache-2.0
  */
 import Schema from '@netfeez/schema';
 import { GlobalTransform } from './Transform.js';
+import { ResolveOptions } from './Resolve.js';
 import Extractor from './Extractor.js';
 import Defaults from '../Defaults.js';
 
@@ -68,15 +69,29 @@ export const TransformEntry = new Schema({
 export type TransformEntry = typeof TransformEntry.infer;
 export namespace TransformEntry {}
 
+export const ResolveEntry = new Schema({
+    type: 'object',
+    required: true,
+    keys: {
+        resolve: {
+            ...ResolveOptions.definition,
+            description: 'Rewrites the import specifiers of the files matched by a glob according to the resolver.'
+        }
+    }
+});
+export type ResolveEntry = typeof ResolveEntry.infer;
+export namespace ResolveEntry {}
+
 export const BuilderEntry = new Schema({
     type: 'union',
     required: true,
     union: [
         RunEntry.definition,
         ExtractEntry.definition,
-        TransformEntry.definition
+        TransformEntry.definition,
+        ResolveEntry.definition
     ],
-    description: 'A single build step: run commands, extract files or apply a global transformation.'
+    description: 'A single build step: run commands, extract files, apply a global transformation or resolve aliases.'
 });
 export type BuilderEntry = typeof BuilderEntry.infer;
 export namespace BuilderEntry {}

@@ -94,6 +94,7 @@ export class NpmDependency extends Dependency implements NpmDependency.Data {
             pipeline: this.builder,
             cwd: this.folder,
             projectRoot: this.projectRoot,
+            source: { resolver: this.resolver },
             logger: this.logger,
             policy: this.policy
         });

@@ -165,6 +165,32 @@ suite.add('reports the count of the files it really rewrote', async (context) =>
     } finally { await removeTemp(dir); }
 });
 
+suite.add('rewrites an arbitrary glob in the directory it is given', async (context) => {
+    const dir = await createTemp();
+    try {
+        const root = await project(dir, 'app.js');
+        await File.write(Path.join(root, 'public', 'service-worker', 'worker.js'), IMPORT);
+
+        await resolver(root).rewriteGlob('public/service-worker/**/*.js', 'local', root);
+
+        context.expect(normalized(await File.read(Path.join(root, 'public', 'service-worker', 'worker.js'), 'utf-8'))).equals("import x from '../../src/utils';");
+        context.done();
+    } finally { await removeTemp(dir); }
+});
+
+suite.add('writes absolute paths from the project root in absolute mode', async (context) => {
+    const dir = await createTemp();
+    try {
+        const root = await project(dir, 'app.js');
+        await File.write(Path.join(root, 'public', 'service-worker', 'worker.js'), IMPORT);
+
+        await resolver(root).rewriteGlob('public/service-worker/**/*.js', 'absolute', root);
+
+        context.expect(normalized(await File.read(Path.join(root, 'public', 'service-worker', 'worker.js'), 'utf-8'))).equals("import x from '/src/utils';");
+        context.done();
+    } finally { await removeTemp(dir); }
+});
+
 suite.add('warns and rewrites nothing when the out directory does not exist', async (context) => {
     const dir = await createTemp();
     try {

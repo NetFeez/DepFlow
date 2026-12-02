@@ -78,6 +78,9 @@ export namespace Actions {
         /** CDN URL of a resolver target, set alongside its local path. */
         cdnUrl?: string;
 
+        /** URL path a resolver target is served at, set alongside its local path. */
+        url?: string;
+
         /** Destination folder of an extract build step. */
         to?: string;
 
@@ -92,6 +95,9 @@ export namespace Actions {
 
         /** Flags of the regular expression of a transform build step. */
         flags?: string;
+
+        /** Resolution mode of a resolve build step. */
+        mode?: string;
 
         /** Maximum execution time in milliseconds of a run build step. */
         maxTime?: string;
@@ -317,6 +323,7 @@ export namespace Actions {
                 cwd: context.projectRoot,
                 projectRoot: context.projectRoot,
                 pipeline,
+                source: config.data,
                 logger: out,
                 policy
             });
@@ -525,14 +532,15 @@ export namespace Actions {
             switch (verb) {
                 case 'add': {
                     const [alias, local] = rest;
-                    if (!alias || local === undefined) throw new Error('Usage: dep resolver add <alias> <local> [--type <type>] [--cdn-url <url>] [--dep <name>] [--force]');
+                    if (!alias || local === undefined) throw new Error('Usage: dep resolver add <alias> <local> [--type <type>] [--cdn-url <url>] [--url <url>] [--dep <name>] [--force]');
                     if (alias in targets && !options.force) throw new Error(`A resolver alias "${alias}" already exists in ${where}, use --force to overwrite it.`);
 
-                    targets[alias] = options.type !== undefined || options.cdnUrl !== undefined
+                    targets[alias] = options.type !== undefined || options.cdnUrl !== undefined || options.url !== undefined
                         ? schema.Target.process({
                             local,
                             ...(options.type !== undefined ? { type: options.type } : {}),
-                            ...(options.cdnUrl !== undefined ? { cdn: options.cdnUrl } : {})
+                            ...(options.cdnUrl !== undefined ? { cdn: options.cdnUrl } : {}),
+                            ...(options.url !== undefined ? { url: options.url } : {})
                         })
                         : schema.Target.process(local);
 
@@ -752,6 +760,18 @@ export namespace Actions {
     /** The top-level settings the config command reads and edits. **/
     const SETTINGS = [ 'outDir', 'tsconfig', 'importmap' ] as const;
 
+    /** The modes a resolve build step can rewrite import specifiers in. **/
+    const MODES = [ 'local', 'cdn', 'absolute' ] as const;
+
+    /**
+     * Whether a value is one of the resolution modes of a resolve build step.
+     * @param value - The value to check.
+     * @returns `true` when the value is a mode the resolver understands.
+     */
+    function isMode(value: string): value is typeof MODES[number] {
+        return (MODES as readonly string[]).includes(value);
+    }
+
     /**
      * Parses a command-line path selection: `null`, one path, or a comma-separated list of paths.
      * @param value - The raw value given to the command.
@@ -856,7 +876,24 @@ export namespace Actions {
                     }
                 });
             }
-            default: throw new Error(`Unknown build step "${kind}", expected one of: run, extract, transform.`);
+            case 'resolve': {
+                const [glob] = payload;
+                if (!glob) throw new Error('Usage: dep builder add resolve <glob> [--mode <local|cdn|absolute>] [--dep <name> | --action <name>]');
+
+                let mode: typeof MODES[number] | undefined;
+                if (options.mode !== undefined) {
+                    if (!isMode(options.mode)) throw new Error(`Invalid --mode value: ${options.mode}, expected one of: ${MODES.join(', ')}.`);
+                    mode = options.mode;
+                }
+
+                return schema.ResolveEntry.process({
+                    resolve: {
+                        glob,
+                        ...(mode !== undefined ? { mode } : {})
+                    }
+                });
+            }
+            default: throw new Error(`Unknown build step "${kind}", expected one of: run, extract, transform, resolve.`);
         }
     }
 
@@ -890,6 +927,7 @@ export namespace Actions {
             const mapping = typeof entry.extract === 'string' ? { [entry.extract]: entry.extract } : entry.extract;
             return `extract: ${Object.keys(mapping).join(', ')}`;
         }
+        if ('resolve' in entry) return `resolve: ${entry.resolve.glob} (${entry.resolve.mode})`;
         return `transform: ${entry.transform.glob}`;
     }
 }

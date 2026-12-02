@@ -211,14 +211,15 @@ suite.add('a command declares its own flags, merged with the global ones', (cont
     const globals = 'flow watch cdn verbose silent decorate';
 
     const resolver = cli.declarationOf('resolver');
-    context.expect(Object.keys(resolver).join(' ')).equals(`${globals} dep type cdnUrl force`);
+    context.expect(Object.keys(resolver).join(' ')).equals(`${globals} dep type cdnUrl url force`);
     context.expect(resolver.cdnUrl.aliases?.join(' ')).equals('cdn-url');
     context.expect('to' in resolver).equals(false);
 
     const builder = cli.declarationOf('builder');
-    context.expect(Object.keys(builder).join(' ')).equals(`${globals} dep action to map search replace flags maxTime allowFails index`);
+    context.expect(Object.keys(builder).join(' ')).equals(`${globals} dep action to map search replace flags mode maxTime allowFails index`);
     context.expect(builder.maxTime.aliases?.join(' ')).equals('max-time');
     context.expect(builder.allowFails.aliases?.join(' ')).equals('allow-fails');
+    context.expect(builder.mode.type).equals('string');
 
     const added = cli.declarationOf('add');
     context.expect(Object.keys(added).join(' ')).equals(`${globals} npm tag`);

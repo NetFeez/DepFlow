@@ -70,6 +70,10 @@ const EDITING = {
         aliases: ['cdn-url'],
         description: 'CDN URL of a resolver target, set alongside its local path.'
     },
+    url: {
+        type: 'string',
+        description: 'URL path a resolver target is served at, set alongside its local path.'
+    },
     to: {
         type: 'string',
         description: 'Destination folder of an extract build step.'
@@ -89,6 +93,10 @@ const EDITING = {
     flags: {
         type: 'string',
         description: 'Flags of the regular expression of a transform build step. Defaults to "g".'
+    },
+    mode: {
+        type: 'string',
+        description: 'Resolution mode of a resolve build step: local, cdn or absolute. Defaults to "local".'
     },
     maxTime: {
         type: 'string',
@@ -119,7 +127,7 @@ const EDITING = {
 } as const satisfies Flags.Declaration;
 
 /** The flags the `resolver` command owns, beside the global ones. **/
-const resolverOwn = { dep: EDITING.dep, type: EDITING.type, cdnUrl: EDITING.cdnUrl, force: EDITING.force } as const satisfies Flags.Declaration;
+const resolverOwn = { dep: EDITING.dep, type: EDITING.type, cdnUrl: EDITING.cdnUrl, url: EDITING.url, force: EDITING.force } as const satisfies Flags.Declaration;
 
 /** The flags the `builder` command owns, beside the global ones. **/
 const builderOwn = {
@@ -130,6 +138,7 @@ const builderOwn = {
     search: EDITING.search,
     replace: EDITING.replace,
     flags: EDITING.flags,
+    mode: EDITING.mode,
     maxTime: EDITING.maxTime,
     allowFails: EDITING.allowFails,
     index: EDITING.index
